@@ -41,6 +41,22 @@ export const abnormalThresholds = {
 export const repairCountThreshold = 2
 export const reblowCountThreshold = 2
 
+export const handleStatusMap = {
+  pending: { label: '待处理', type: 'warning' },
+  processing: { label: '处理中', type: 'primary' },
+  resolved: { label: '已处理', type: 'success' }
+}
+
+export function getHandleStatusLabel(status) {
+  if (!status) return '未跟进'
+  return handleStatusMap[status]?.label || status
+}
+
+export function getHandleStatusType(status) {
+  if (!status) return 'info'
+  return handleStatusMap[status]?.type || 'info'
+}
+
 export function getStatusLabel(status) {
   return statusMap[status]?.label || status
 }

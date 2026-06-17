@@ -88,6 +88,49 @@
       </el-col>
     </el-row>
 
+    <el-row :gutter="20" class="stat-cards">
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">未跟进</span>
+              <span class="breakdown-value nofollow">{{ getHandleStatusCount(null) }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">待处理</span>
+              <span class="breakdown-value pending">{{ getHandleStatusCount('pending') }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">处理中</span>
+              <span class="breakdown-value processing">{{ getHandleStatusCount('processing') }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">已处理</span>
+              <span class="breakdown-value resolved">{{ getHandleStatusCount('resolved') }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
     <el-row :gutter="20" class="charts-row">
       <el-col :span="12">
         <el-card shadow="hover" class="chart-card">
@@ -261,6 +304,16 @@ const hasAlerts = computed(() => {
          reblowBacklog.value.pending_reblow_count > 5 || 
          repairAnomalies.value.length > 0
 })
+
+function getHandleStatusCount(status) {
+  const summary = abnormalOverview.value.handleStatusSummary || []
+  if (status === null) {
+    const item = summary.find(s => s.handle_status === null || s.handle_status === undefined)
+    return item?.count || 0
+  }
+  const item = summary.find(s => s.handle_status === status)
+  return item?.count || 0
+}
 
 async function fetchData() {
   const [dashboard, pending, scrap, reblow, repair, overview, distribution] = await Promise.all([
@@ -538,6 +591,22 @@ onMounted(() => {
 
 .breakdown-value.reblow {
   color: #409eff;
+}
+
+.breakdown-value.nofollow {
+  color: #909399;
+}
+
+.breakdown-value.pending {
+  color: #e6a23c;
+}
+
+.breakdown-value.processing {
+  color: #409eff;
+}
+
+.breakdown-value.resolved {
+  color: #67c23a;
 }
 
 .charts-row {

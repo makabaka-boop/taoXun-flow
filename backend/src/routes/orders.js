@@ -97,7 +97,7 @@ function getStatusLabel(status) {
 }
 
 router.get('/', authenticateToken, (req, res) => {
-  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status } = req.query;
+  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status, handle_status } = req.query;
   
   let sql = `
     SELECT o.*, 
@@ -110,7 +110,13 @@ router.get('/', authenticateToken, (req, res) => {
            teu.name as testing_user_name,
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
-           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status
+           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
+           afu.id as latest_follow_up_id,
+           afu.handle_status,
+           afu.follow_user_id,
+           afu.expected_handle_time,
+           afu.created_at as follow_up_created_at,
+           afu_u.name as follow_user_name
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
@@ -121,6 +127,13 @@ router.get('/', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN abnormal_follow_ups afu ON afu.id = (
+      SELECT id FROM abnormal_follow_ups 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users afu_u ON afu.follow_user_id = afu_u.id
     WHERE 1=1
   `;
   
@@ -196,6 +209,15 @@ router.get('/', authenticateToken, (req, res) => {
       OR o.reblow_count >= ${REBLOW_COUNT_THRESHOLD}
     )`;
   }
+
+  if (handle_status) {
+    if (handle_status === 'none') {
+      sql += ' AND afu.id IS NULL';
+    } else {
+      sql += ' AND afu.handle_status = ?';
+      params.push(handle_status);
+    }
+  }
   
   sql += ' ORDER BY o.created_at DESC';
   
@@ -217,12 +239,25 @@ router.get('/pending', authenticateToken, (req, res) => {
            it.name as instrument_type_name,
            cb.batch_no as clay_batch_no,
            w.name as workstation_name,
-           u.name as craftsman_name
+           u.name as craftsman_name,
+           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
+           afu.handle_status,
+           afu.handle_opinion,
+           afu.follow_user_id,
+           afu.expected_handle_time,
+           afu_u.name as follow_user_name
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
     LEFT JOIN workstations w ON o.workstation_id = w.id
     LEFT JOIN users u ON o.craftsman_id = u.id
+    LEFT JOIN abnormal_follow_ups afu ON afu.id = (
+      SELECT id FROM abnormal_follow_ups 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users afu_u ON afu.follow_user_id = afu_u.id
     WHERE o.status NOT IN ('completed', 'scrapped')
     ORDER BY o.created_at ASC
     LIMIT 20
@@ -231,7 +266,11 @@ router.get('/pending', authenticateToken, (req, res) => {
     if (err) {
       return res.status(500).json({ error: '数据库错误' });
     }
-    res.json(rows);
+    const result = rows.map(row => {
+      const abnormalInfo = computeAbnormalInfo(row)
+      return { ...row, ...abnormalInfo }
+    })
+    res.json(result);
   });
 });
 
@@ -248,7 +287,17 @@ router.get('/:id', authenticateToken, (req, res) => {
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
            (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
-           (SELECT oh.created_at FROM order_history oh WHERE oh.order_id = o.id ORDER BY oh.created_at DESC LIMIT 1) as last_status_change_at
+           (SELECT oh.created_at FROM order_history oh WHERE oh.order_id = o.id ORDER BY oh.created_at DESC LIMIT 1) as last_status_change_at,
+           afu.id as latest_follow_up_id,
+           afu.handle_status,
+           afu.handle_opinion,
+           afu.follow_user_id,
+           afu.expected_handle_time,
+           afu.abnormal_reasons as follow_up_abnormal_reasons,
+           afu.created_at as follow_up_created_at,
+           afu.updated_at as follow_up_updated_at,
+           afu_u.name as follow_user_name,
+           afu_cu.name as follow_up_created_by_name
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
@@ -259,6 +308,14 @@ router.get('/:id', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN abnormal_follow_ups afu ON afu.id = (
+      SELECT id FROM abnormal_follow_ups 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users afu_u ON afu.follow_user_id = afu_u.id
+    LEFT JOIN users afu_cu ON afu.created_by = afu_cu.id
     WHERE o.id = ?
   `;
   db.get(sql, [req.params.id], (err, row) => {
@@ -640,5 +697,118 @@ router.delete('/:id', authenticateToken, requireAdmin, (req, res) => {
     res.json({ message: '删除成功' });
   });
 });
+
+router.get('/:id/abnormal-follow-ups', authenticateToken, (req, res) => {
+  const sql = `
+    SELECT afu.*, 
+           u.name as follow_user_name,
+           cu.name as created_by_name
+    FROM abnormal_follow_ups afu
+    LEFT JOIN users u ON afu.follow_user_id = u.id
+    LEFT JOIN users cu ON afu.created_by = cu.id
+    WHERE afu.order_id = ?
+    ORDER BY afu.created_at DESC
+  `;
+  db.all(sql, [req.params.id], (err, rows) => {
+    if (err) {
+      return res.status(500).json({ error: '数据库错误' });
+    }
+    res.json(rows);
+  });
+});
+
+router.post('/:id/abnormal-follow-ups', authenticateToken, requireAdmin, (req, res) => {
+  const { handle_opinion, follow_user_id, expected_handle_time, handle_status, abnormal_reasons } = req.body;
+  const orderId = req.params.id;
+
+  db.get('SELECT id FROM orders WHERE id = ?', [orderId], (err, order) => {
+    if (err) return res.status(500).json({ error: '数据库错误' });
+    if (!order) return res.status(404).json({ error: '订单不存在' });
+
+    db.run(
+      `INSERT INTO abnormal_follow_ups 
+       (order_id, abnormal_reasons, handle_opinion, follow_user_id, expected_handle_time, handle_status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        orderId,
+        abnormal_reasons ? JSON.stringify(abnormal_reasons) : null,
+        handle_opinion || null,
+        follow_user_id || null,
+        expected_handle_time || null,
+        handle_status || 'pending',
+        req.user.id
+      ],
+      function(err) {
+        if (err) {
+          return res.status(500).json({ error: '创建失败' });
+        }
+        res.status(201).json({ id: this.lastID, message: '创建成功' });
+      }
+    );
+  });
+});
+
+router.put('/:id/abnormal-follow-ups/:followUpId', authenticateToken, requireAdmin, (req, res) => {
+  const { handle_opinion, follow_user_id, expected_handle_time, handle_status } = req.body;
+  const { followUpId } = req.params;
+
+  db.get('SELECT * FROM abnormal_follow_ups WHERE id = ?', [followUpId], (err, followUp) => {
+    if (err) return res.status(500).json({ error: '数据库错误' });
+    if (!followUp) return res.status(404).json({ error: '跟进记录不存在' });
+
+    db.run(
+      `UPDATE abnormal_follow_ups 
+       SET handle_opinion = COALESCE(?, handle_opinion),
+           follow_user_id = COALESCE(?, follow_user_id),
+           expected_handle_time = COALESCE(?, expected_handle_time),
+           handle_status = COALESCE(?, handle_status),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [
+        handle_opinion !== undefined ? handle_opinion : null,
+        follow_user_id !== undefined ? follow_user_id : null,
+        expected_handle_time !== undefined ? expected_handle_time : null,
+        handle_status !== undefined ? handle_status : null,
+        followUpId
+      ],
+      function(err) {
+        if (err) {
+          return res.status(500).json({ error: '更新失败' });
+        }
+        res.json({ message: '更新成功' });
+      }
+    );
+  });
+});
+
+router.delete('/:id/abnormal-follow-ups/:followUpId', authenticateToken, requireAdmin, (req, res) => {
+  const { followUpId } = req.params;
+
+  db.run('DELETE FROM abnormal_follow_ups WHERE id = ?', [followUpId], function(err) {
+    if (err) {
+      return res.status(500).json({ error: '删除失败' });
+    }
+    if (this.changes === 0) {
+      return res.status(404).json({ error: '跟进记录不存在' });
+    }
+    res.json({ message: '删除成功' });
+  });
+});
+
+function getLatestAbnormalFollowUp(orderId, callback) {
+  db.get(
+    `SELECT afu.*, u.name as follow_user_name
+     FROM abnormal_follow_ups afu
+     LEFT JOIN users u ON afu.follow_user_id = u.id
+     WHERE afu.order_id = ?
+     ORDER BY afu.created_at DESC
+     LIMIT 1`,
+    [orderId],
+    (err, row) => {
+      if (err) return callback(err, null);
+      callback(null, row || null);
+    }
+  );
+}
 
 module.exports = router;
