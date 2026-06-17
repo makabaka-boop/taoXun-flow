@@ -212,6 +212,25 @@ router.get('/abnormal-overview', authenticateToken, (req, res) => {
       ORDER BY count DESC
     `, (err, rows) => {
       results.byStatus = rows || [];
+    });
+
+    db.all(`
+      SELECT 
+        afu.handle_status,
+        COUNT(*) as count
+      FROM orders o
+      LEFT JOIN abnormal_follow_ups afu ON afu.id = (
+        SELECT id FROM abnormal_follow_ups 
+        WHERE order_id = o.id 
+        ORDER BY created_at DESC 
+        LIMIT 1
+      )
+      WHERE o.status NOT IN ('completed', 'scrapped')
+      AND ${ABNORMAL_SQL_CONDITION}
+      GROUP BY afu.handle_status
+      ORDER BY count DESC
+    `, (err, rows) => {
+      results.handleStatusSummary = rows || [];
       res.json(results);
     });
   });

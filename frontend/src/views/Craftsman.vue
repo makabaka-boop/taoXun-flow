@@ -13,8 +13,13 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane label="待处理工单" name="pending">
-          <el-table :data="pendingOrders" style="width: 100%" border>
-            <el-table-column prop="order_no" label="工单编号" width="120" />
+          <el-table :data="pendingOrders" style="width: 100%" border :row-class-name="tableRowClassName">
+            <el-table-column prop="order_no" label="工单编号" width="120">
+              <template #default="{ row }">
+                <span>{{ row.order_no }}</span>
+                <el-tag v-if="row.is_abnormal" type="danger" size="small" effect="dark" class="abnormal-badge">异常</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column prop="instrument_type_name" label="器型" width="100" />
             <el-table-column prop="clay_batch_no" label="泥料批次" width="120" />
             <el-table-column label="当前状态" width="120">
@@ -22,6 +27,23 @@
                 <el-tag :type="getStatusType(row.status)">
                   {{ getStatusLabel(row.status) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="异常跟进" width="180">
+              <template #default="{ row }">
+                <div v-if="row.is_abnormal" class="abnormal-follow-info">
+                  <el-tag v-if="row.handle_status" :type="getHandleStatusType(row.handle_status)" size="small">
+                    {{ getHandleStatusLabel(row.handle_status) }}
+                  </el-tag>
+                  <el-tag v-else type="info" size="small">未跟进</el-tag>
+                  <p v-if="row.handle_opinion" class="follow-opinion">
+                    {{ row.handle_opinion }}
+                  </p>
+                  <p v-if="row.follow_user_name" class="follow-detail">
+                    跟进人：{{ row.follow_user_name }}
+                  </p>
+                </div>
+                <span v-else class="no-abnormal">-</span>
               </template>
             </el-table-column>
             <el-table-column label="可用操作" width="300">
@@ -146,7 +168,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { orders, workstations } from '@/api'
-import { getStatusLabel, getStatusType, getWorkstationTypeLabel } from '@/utils/status'
+import { getStatusLabel, getStatusType, getWorkstationTypeLabel, getHandleStatusLabel, getHandleStatusType } from '@/utils/status'
 
 const activeTab = ref('pending')
 const pendingOrders = ref([])
@@ -183,6 +205,11 @@ const dialogTitle = computed(() => {
   }
   return titles[processType.value] || ''
 })
+
+function tableRowClassName({ row }) {
+  if (row.is_abnormal) return 'abnormal-row'
+  return ''
+}
 
 const availableWorkstations = computed(() => {
   const typeMap = {
@@ -338,5 +365,46 @@ onMounted(() => {
 .ws-order {
   color: #909399;
   font-size: 14px;
+}
+
+.abnormal-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.abnormal-follow-info {
+  font-size: 12px;
+}
+
+.follow-opinion {
+  margin: 4px 0 0 0;
+  color: #606266;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.follow-detail {
+  margin: 2px 0 0 0;
+  color: #909399;
+  font-size: 11px;
+}
+
+.no-abnormal {
+  color: #c0c4cc;
+}
+</style>
+
+<style>
+.el-table .abnormal-row {
+  background-color: #fef0f0 !important;
+}
+
+.el-table .abnormal-row:hover > td {
+  background-color: #fde2e2 !important;
 }
 </style>
