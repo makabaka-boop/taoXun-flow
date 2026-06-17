@@ -97,7 +97,7 @@ function getStatusLabel(status) {
 }
 
 router.get('/', authenticateToken, (req, res) => {
-  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status } = req.query;
+  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status, handling_status } = req.query;
   
   let sql = `
     SELECT o.*, 
@@ -110,7 +110,12 @@ router.get('/', authenticateToken, (req, res) => {
            teu.name as testing_user_name,
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
-           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status
+           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
+           ah.status as abnormal_handling_status,
+           ah.handler_id as abnormal_handler_id,
+           ahu.name as abnormal_handler_name,
+           ah.expected_process_time as expected_process_time,
+           ah.id as latest_handling_id
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
@@ -121,6 +126,13 @@ router.get('/', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN abnormal_handlings ah ON ah.id = (
+      SELECT id FROM abnormal_handlings 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users ahu ON ah.handler_id = ahu.id
     WHERE 1=1
   `;
   
@@ -196,6 +208,15 @@ router.get('/', authenticateToken, (req, res) => {
       OR o.reblow_count >= ${REBLOW_COUNT_THRESHOLD}
     )`;
   }
+
+  if (handling_status) {
+    if (handling_status === 'unhandled') {
+      sql += ' AND ah.id IS NULL';
+    } else {
+      sql += ' AND ah.status = ?';
+      params.push(handling_status);
+    }
+  }
   
   sql += ' ORDER BY o.created_at DESC';
   
@@ -217,12 +238,23 @@ router.get('/pending', authenticateToken, (req, res) => {
            it.name as instrument_type_name,
            cb.batch_no as clay_batch_no,
            w.name as workstation_name,
-           u.name as craftsman_name
+           u.name as craftsman_name,
+           ah.status as abnormal_handling_status,
+           ahu.name as abnormal_handler_name,
+           ah.expected_process_time as expected_process_time,
+           ah.processing_opinion as latest_processing_opinion
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
     LEFT JOIN workstations w ON o.workstation_id = w.id
     LEFT JOIN users u ON o.craftsman_id = u.id
+    LEFT JOIN abnormal_handlings ah ON ah.id = (
+      SELECT id FROM abnormal_handlings 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users ahu ON ah.handler_id = ahu.id
     WHERE o.status NOT IN ('completed', 'scrapped')
     ORDER BY o.created_at ASC
     LIMIT 20
@@ -231,7 +263,11 @@ router.get('/pending', authenticateToken, (req, res) => {
     if (err) {
       return res.status(500).json({ error: '数据库错误' });
     }
-    res.json(rows);
+    const result = rows.map(row => {
+      const abnormalInfo = computeAbnormalInfo(row)
+      return { ...row, ...abnormalInfo }
+    })
+    res.json(result);
   });
 });
 
@@ -248,7 +284,13 @@ router.get('/:id', authenticateToken, (req, res) => {
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
            (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
-           (SELECT oh.created_at FROM order_history oh WHERE oh.order_id = o.id ORDER BY oh.created_at DESC LIMIT 1) as last_status_change_at
+           (SELECT oh.created_at FROM order_history oh WHERE oh.order_id = o.id ORDER BY oh.created_at DESC LIMIT 1) as last_status_change_at,
+           ah.status as abnormal_handling_status,
+           ah.handler_id as abnormal_handler_id,
+           ahu.name as abnormal_handler_name,
+           ah.expected_process_time as expected_process_time,
+           ah.processing_opinion as latest_processing_opinion,
+           ah.id as latest_handling_id
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
@@ -259,6 +301,13 @@ router.get('/:id', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN abnormal_handlings ah ON ah.id = (
+      SELECT id FROM abnormal_handlings 
+      WHERE order_id = o.id 
+      ORDER BY created_at DESC 
+      LIMIT 1
+    )
+    LEFT JOIN users ahu ON ah.handler_id = ahu.id
     WHERE o.id = ?
   `;
   db.get(sql, [req.params.id], (err, row) => {
@@ -636,6 +685,108 @@ router.delete('/:id', authenticateToken, requireAdmin, (req, res) => {
     }
     if (this.changes === 0) {
       return res.status(404).json({ error: '订单不存在' });
+    }
+    res.json({ message: '删除成功' });
+  });
+});
+
+router.get('/:id/abnormal-handlings', authenticateToken, (req, res) => {
+  const sql = `
+    SELECT ah.*, 
+           u.name as handler_name,
+           cu.name as created_by_name
+    FROM abnormal_handlings ah
+    LEFT JOIN users u ON ah.handler_id = u.id
+    LEFT JOIN users cu ON ah.created_by = cu.id
+    WHERE ah.order_id = ?
+    ORDER BY ah.created_at DESC
+  `;
+  db.all(sql, [req.params.id], (err, rows) => {
+    if (err) {
+      return res.status(500).json({ error: '数据库错误' });
+    }
+    res.json(rows);
+  });
+});
+
+router.post('/:id/abnormal-handlings', authenticateToken, requireAdmin, (req, res) => {
+  const { handler_id, processing_opinion, expected_process_time, status } = req.body;
+  const orderId = req.params.id;
+
+  db.get('SELECT id FROM orders WHERE id = ?', [orderId], (err, order) => {
+    if (err) return res.status(500).json({ error: '数据库错误' });
+    if (!order) return res.status(404).json({ error: '订单不存在' });
+
+    db.run(
+      `INSERT INTO abnormal_handlings 
+       (order_id, handler_id, processing_opinion, expected_process_time, status, created_by) 
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [orderId, handler_id || null, processing_opinion || '', expected_process_time || null, status || 'pending', req.user.id],
+      function(err) {
+        if (err) {
+          return res.status(500).json({ error: '创建失败' });
+        }
+        const handlingId = this.lastID;
+        db.get(
+          `SELECT ah.*, u.name as handler_name, cu.name as created_by_name 
+           FROM abnormal_handlings ah
+           LEFT JOIN users u ON ah.handler_id = u.id
+           LEFT JOIN users cu ON ah.created_by = cu.id
+           WHERE ah.id = ?`,
+          [handlingId],
+          (err, row) => {
+            if (err) return res.status(500).json({ error: '查询失败' });
+            res.status(201).json(row);
+          }
+        );
+      }
+    );
+  });
+});
+
+router.put('/:id/abnormal-handlings/:handlingId', authenticateToken, requireAdmin, (req, res) => {
+  const { handler_id, processing_opinion, expected_process_time, status } = req.body;
+  const { handlingId } = req.params;
+
+  db.get('SELECT id FROM abnormal_handlings WHERE id = ?', [handlingId], (err, handling) => {
+    if (err) return res.status(500).json({ error: '数据库错误' });
+    if (!handling) return res.status(404).json({ error: '异常处理记录不存在' });
+
+    db.run(
+      `UPDATE abnormal_handlings 
+       SET handler_id = ?, processing_opinion = ?, expected_process_time = ?, status = ?, updated_at = CURRENT_TIMESTAMP 
+       WHERE id = ?`,
+      [handler_id || null, processing_opinion || '', expected_process_time || null, status || 'pending', handlingId],
+      function(err) {
+        if (err) {
+          return res.status(500).json({ error: '更新失败' });
+        }
+        db.get(
+          `SELECT ah.*, u.name as handler_name, cu.name as created_by_name 
+           FROM abnormal_handlings ah
+           LEFT JOIN users u ON ah.handler_id = u.id
+           LEFT JOIN users cu ON ah.created_by = cu.id
+           WHERE ah.id = ?`,
+          [handlingId],
+          (err, row) => {
+            if (err) return res.status(500).json({ error: '查询失败' });
+            res.json(row);
+          }
+        );
+      }
+    );
+  });
+});
+
+router.delete('/:id/abnormal-handlings/:handlingId', authenticateToken, requireAdmin, (req, res) => {
+  const { handlingId } = req.params;
+  
+  db.run('DELETE FROM abnormal_handlings WHERE id = ?', [handlingId], function(err) {
+    if (err) {
+      return res.status(500).json({ error: '删除失败' });
+    }
+    if (this.changes === 0) {
+      return res.status(404).json({ error: '异常处理记录不存在' });
     }
     res.json({ message: '删除成功' });
   });

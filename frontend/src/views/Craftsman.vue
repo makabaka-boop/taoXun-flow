@@ -13,8 +13,13 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane label="待处理工单" name="pending">
-          <el-table :data="pendingOrders" style="width: 100%" border>
-            <el-table-column prop="order_no" label="工单编号" width="120" />
+          <el-table :data="pendingOrders" style="width: 100%" border :row-class-name="tableRowClassName">
+            <el-table-column prop="order_no" label="工单编号" width="120">
+              <template #default="{ row }">
+                <span>{{ row.order_no }}</span>
+                <el-tag v-if="row.is_abnormal" type="danger" size="small" effect="dark" class="abnormal-badge">异常</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column prop="instrument_type_name" label="器型" width="100" />
             <el-table-column prop="clay_batch_no" label="泥料批次" width="120" />
             <el-table-column label="当前状态" width="120">
@@ -22,6 +27,19 @@
                 <el-tag :type="getStatusType(row.status)">
                   {{ getStatusLabel(row.status) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="异常跟进" width="180">
+              <template #default="{ row }">
+                <div v-if="row.is_abnormal && row.abnormal_handling_status" class="abnormal-handling-info">
+                  <el-tag :type="getAbnormalHandlingStatusType(row.abnormal_handling_status)" size="small">
+                    {{ getAbnormalHandlingStatusLabel(row.abnormal_handling_status) }}
+                  </el-tag>
+                  <p v-if="row.latest_processing_opinion" class="handling-opinion">{{ row.latest_processing_opinion }}</p>
+                  <p v-if="row.expected_process_time" class="handling-time">预计: {{ row.expected_process_time }}</p>
+                </div>
+                <el-tag v-else-if="row.is_abnormal" type="info" size="small">未跟进</el-tag>
+                <span v-else>-</span>
               </template>
             </el-table-column>
             <el-table-column label="可用操作" width="300">
@@ -146,7 +164,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { orders, workstations } from '@/api'
-import { getStatusLabel, getStatusType, getWorkstationTypeLabel } from '@/utils/status'
+import { getStatusLabel, getStatusType, getWorkstationTypeLabel, getAbnormalHandlingStatusLabel, getAbnormalHandlingStatusType } from '@/utils/status'
 
 const activeTab = ref('pending')
 const pendingOrders = ref([])
@@ -198,6 +216,11 @@ const availableWorkstations = computed(() => {
     return !w.current_order_no
   })
 })
+
+function tableRowClassName({ row }) {
+  if (row.is_abnormal) return 'abnormal-row'
+  return ''
+}
 
 async function fetchData() {
   const [pending, ws] = await Promise.all([
@@ -338,5 +361,38 @@ onMounted(() => {
 .ws-order {
   color: #909399;
   font-size: 14px;
+}
+
+.abnormal-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.abnormal-handling-info {
+  font-size: 12px;
+}
+
+.abnormal-handling-info .handling-opinion {
+  margin: 4px 0 0 0;
+  color: #606266;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.abnormal-handling-info .handling-time {
+  margin: 2px 0 0 0;
+  color: #909399;
+  font-size: 11px;
+}
+</style>
+
+<style>
+.el-table .abnormal-row {
+  background-color: #fef0f0 !important;
+}
+
+.el-table .abnormal-row:hover > td {
+  background-color: #fde2e2 !important;
 }
 </style>
