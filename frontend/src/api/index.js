@@ -74,3 +74,10 @@ export const statistics = {
   abnormalOverview: () => request.get('/statistics/abnormal-overview'),
   abnormalDistribution: (dimension) => request.get('/statistics/abnormal-distribution', { params: { dimension } })
 }
+
+export const abnormalFollowUps = {
+  listByOrder: (orderId) => request.get(`/abnormal-follow-ups/order/${orderId}`),
+  create: (orderId, data) => request.post(`/abnormal-follow-ups/order/${orderId}`, data),
+  update: (id, data) => request.put(`/abnormal-follow-ups/${id}`, data),
+  delete: (id) => request.delete(`/abnormal-follow-ups/${id}`)
+}

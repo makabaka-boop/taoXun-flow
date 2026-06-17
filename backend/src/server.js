@@ -11,6 +11,7 @@ const workstationRoutes = require('./routes/workstations');
 const testBatchRoutes = require('./routes/testBatches');
 const orderRoutes = require('./routes/orders');
 const statisticsRoutes = require('./routes/statistics');
+const abnormalFollowUpRoutes = require('./routes/abnormalFollowUps');
 
 const app = express();
 const PORT = process.env.PORT || 8084;
@@ -26,6 +27,7 @@ app.use('/api/workstations', workstationRoutes);
 app.use('/api/test-batches', testBatchRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/statistics', statisticsRoutes);
+app.use('/api/abnormal-follow-ups', abnormalFollowUpRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: '陶埙工位排单与复吹记录平台 API 运行正常' });

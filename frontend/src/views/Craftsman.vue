@@ -13,8 +13,21 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane label="待处理工单" name="pending">
-          <el-table :data="pendingOrders" style="width: 100%" border>
-            <el-table-column prop="order_no" label="工单编号" width="120" />
+          <el-alert
+            v-if="myAbnormalCount > 0"
+            :title="`您有 ${myAbnormalCount} 个异常工单需要关注`"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="abnormal-alert"
+          />
+          <el-table :data="pendingOrders" style="width: 100%" border :row-class-name="tableRowClassName">
+            <el-table-column prop="order_no" label="工单编号" width="140">
+              <template #default="{ row }">
+                <span>{{ row.order_no }}</span>
+                <el-tag v-if="row.is_abnormal" type="danger" size="small" effect="dark" class="abnormal-badge">异常</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column prop="instrument_type_name" label="器型" width="100" />
             <el-table-column prop="clay_batch_no" label="泥料批次" width="120" />
             <el-table-column label="当前状态" width="120">
@@ -22,6 +35,22 @@
                 <el-tag :type="getStatusType(row.status)">
                   {{ getStatusLabel(row.status) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="异常处理" width="140" v-if="hasAnyAbnormal">
+              <template #default="{ row }">
+                <template v-if="row.is_abnormal">
+                  <el-tag :type="getAbnormalHandleStatusType(row.abnormal_handle_status)" size="small">
+                    {{ getAbnormalHandleStatusLabel(row.abnormal_handle_status) }}
+                  </el-tag>
+                  <div v-if="row.abnormal_responsible_user_name" class="handler-info">
+                    跟进人：{{ row.abnormal_responsible_user_name }}
+                  </div>
+                  <div v-if="row.abnormal_expected_time" class="expected-info">
+                    预计：{{ formatAbnormalExpectedTime(row.abnormal_expected_time) }}
+                  </div>
+                </template>
+                <span v-else class="text-muted">-</span>
               </template>
             </el-table-column>
             <el-table-column label="可用操作" width="300">
@@ -146,12 +175,14 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { orders, workstations } from '@/api'
-import { getStatusLabel, getStatusType, getWorkstationTypeLabel } from '@/utils/status'
+import { getStatusLabel, getStatusType, getWorkstationTypeLabel, getAbnormalHandleStatusLabel, getAbnormalHandleStatusType, formatHoursInStatus } from '@/utils/status'
+import { useUserStore } from '@/store/user'
 
 const activeTab = ref('pending')
 const pendingOrders = ref([])
 const workstationList = ref([])
 const allWorkstations = ref([])
+const userStore = useUserStore()
 
 const processDialogVisible = ref(false)
 const scrapDialogVisible = ref(false)
@@ -198,6 +229,25 @@ const availableWorkstations = computed(() => {
     return !w.current_order_no
   })
 })
+
+const hasAnyAbnormal = computed(() => {
+  return pendingOrders.value.some(o => o.is_abnormal)
+})
+
+const myAbnormalCount = computed(() => {
+  return pendingOrders.value.filter(o => o.is_abnormal && !o.abnormal_handle_status).length
+})
+
+function tableRowClassName({ row }) {
+  if (row.is_abnormal && !row.abnormal_handle_status) return 'abnormal-row-highlight'
+  if (row.is_abnormal) return 'abnormal-row'
+  return ''
+}
+
+function formatAbnormalExpectedTime(time) {
+  if (!time) return '-'
+  return time.substring(0, 16).replace('T', ' ')
+}
 
 async function fetchData() {
   const [pending, ws] = await Promise.all([
@@ -338,5 +388,48 @@ onMounted(() => {
 .ws-order {
   color: #909399;
   font-size: 14px;
+}
+
+.abnormal-alert {
+  margin-bottom: 16px;
+}
+
+.abnormal-badge {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.handler-info {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
+}
+
+.expected-info {
+  font-size: 12px;
+  color: #e6a23c;
+  margin-top: 2px;
+}
+
+.text-muted {
+  color: #c0c4cc;
+}
+</style>
+
+<style>
+.el-table .abnormal-row {
+  background-color: #fef0f0 !important;
+}
+
+.el-table .abnormal-row:hover > td {
+  background-color: #fde2e2 !important;
+}
+
+.el-table .abnormal-row-highlight {
+  background-color: #fdf6ec !important;
+}
+
+.el-table .abnormal-row-highlight:hover > td {
+  background-color: #faecd8 !important;
 }
 </style>

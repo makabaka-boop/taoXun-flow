@@ -97,7 +97,7 @@ function getStatusLabel(status) {
 }
 
 router.get('/', authenticateToken, (req, res) => {
-  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status } = req.query;
+  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status, abnormal_handle_status } = req.query;
   
   let sql = `
     SELECT o.*, 
@@ -110,6 +110,7 @@ router.get('/', authenticateToken, (req, res) => {
            teu.name as testing_user_name,
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
+           aru.name as abnormal_responsible_user_name,
            (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
@@ -121,6 +122,7 @@ router.get('/', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN users aru ON o.abnormal_responsible_user_id = aru.id
     WHERE 1=1
   `;
   
@@ -196,6 +198,13 @@ router.get('/', authenticateToken, (req, res) => {
       OR o.reblow_count >= ${REBLOW_COUNT_THRESHOLD}
     )`;
   }
+
+  if (abnormal_handle_status === 'unhandled') {
+    sql += ` AND o.abnormal_handle_status IS NULL`;
+  } else if (abnormal_handle_status) {
+    sql += ` AND o.abnormal_handle_status = ?`;
+    params.push(abnormal_handle_status);
+  }
   
   sql += ' ORDER BY o.created_at DESC';
   
@@ -217,12 +226,15 @@ router.get('/pending', authenticateToken, (req, res) => {
            it.name as instrument_type_name,
            cb.batch_no as clay_batch_no,
            w.name as workstation_name,
-           u.name as craftsman_name
+           u.name as craftsman_name,
+           aru.name as abnormal_responsible_user_name,
+           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
     LEFT JOIN workstations w ON o.workstation_id = w.id
     LEFT JOIN users u ON o.craftsman_id = u.id
+    LEFT JOIN users aru ON o.abnormal_responsible_user_id = aru.id
     WHERE o.status NOT IN ('completed', 'scrapped')
     ORDER BY o.created_at ASC
     LIMIT 20
@@ -231,7 +243,11 @@ router.get('/pending', authenticateToken, (req, res) => {
     if (err) {
       return res.status(500).json({ error: '数据库错误' });
     }
-    res.json(rows);
+    const result = rows.map(row => {
+      const abnormalInfo = computeAbnormalInfo(row)
+      return { ...row, ...abnormalInfo }
+    })
+    res.json(result);
   });
 });
 
@@ -247,6 +263,7 @@ router.get('/:id', authenticateToken, (req, res) => {
            teu.name as testing_user_name,
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
+           aru.name as abnormal_responsible_user_name,
            (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
            (SELECT oh.created_at FROM order_history oh WHERE oh.order_id = o.id ORDER BY oh.created_at DESC LIMIT 1) as last_status_change_at
     FROM orders o
@@ -259,6 +276,7 @@ router.get('/:id', authenticateToken, (req, res) => {
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
     LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN users aru ON o.abnormal_responsible_user_id = aru.id
     WHERE o.id = ?
   `;
   db.get(sql, [req.params.id], (err, row) => {

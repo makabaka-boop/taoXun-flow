@@ -88,6 +88,61 @@
       </el-col>
     </el-row>
 
+    <el-row :gutter="20" class="stat-cards">
+      <el-col :span="6">
+        <el-card shadow="hover" class="handle-status-card">
+          <div class="handle-status-content">
+            <div class="handle-status-icon unhandled">
+              <el-icon><QuestionFilled /></el-icon>
+            </div>
+            <div class="handle-status-info">
+              <div class="handle-status-value">{{ abnormalOverview.handleStatus?.unhandled || 0 }}</div>
+              <div class="handle-status-label">未跟进</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="handle-status-card">
+          <div class="handle-status-content">
+            <div class="handle-status-icon pending">
+              <el-icon><Clock /></el-icon>
+            </div>
+            <div class="handle-status-info">
+              <div class="handle-status-value">{{ abnormalOverview.handleStatus?.pending || 0 }}</div>
+              <div class="handle-status-label">待处理</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="handle-status-card">
+          <div class="handle-status-content">
+            <div class="handle-status-icon processing">
+              <el-icon><Loading /></el-icon>
+            </div>
+            <div class="handle-status-info">
+              <div class="handle-status-value">{{ abnormalOverview.handleStatus?.processing || 0 }}</div>
+              <div class="handle-status-label">处理中</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="handle-status-card">
+          <div class="handle-status-content">
+            <div class="handle-status-icon completed">
+              <el-icon><CircleCheckFilled /></el-icon>
+            </div>
+            <div class="handle-status-info">
+              <div class="handle-status-value">{{ abnormalOverview.handleStatus?.completed || 0 }}</div>
+              <div class="handle-status-label">已处理</div>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
     <el-row :gutter="20" class="charts-row">
       <el-col :span="12">
         <el-card shadow="hover" class="chart-card">
@@ -216,7 +271,7 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import * as echarts from 'echarts'
-import { Document, CircleCheck, Warning, CircleClose } from '@element-plus/icons-vue'
+import { Document, CircleCheck, Warning, CircleClose, QuestionFilled, Clock, Loading, CircleCheckFilled } from '@element-plus/icons-vue'
 import { statistics, orders } from '@/api'
 import { getStatusLabel, getStatusType } from '@/utils/status'
 
@@ -538,6 +593,43 @@ onMounted(() => {
 
 .breakdown-value.reblow {
   color: #409eff;
+}
+
+.handle-status-card {
+  height: 90px;
+}
+
+.handle-status-content {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.handle-status-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  color: white;
+}
+
+.handle-status-icon.unhandled { background: linear-gradient(135deg, #909399 0%, #606266 100%); }
+.handle-status-icon.pending { background: linear-gradient(135deg, #e6a23c 0%, #f56c6c 100%); }
+.handle-status-icon.processing { background: linear-gradient(135deg, #409eff 0%, #667eea 100%); }
+.handle-status-icon.completed { background: linear-gradient(135deg, #67c23a 0%, #11998e 100%); }
+
+.handle-status-value {
+  font-size: 22px;
+  font-weight: bold;
+  color: #303133;
+}
+
+.handle-status-label {
+  font-size: 13px;
+  color: #909399;
 }
 
 .charts-row {

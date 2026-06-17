@@ -38,6 +38,14 @@
             <el-option label="异常" value="abnormal" />
           </el-select>
         </el-form-item>
+        <el-form-item label="处理状态">
+          <el-select v-model="filterForm.abnormal_handle_status" placeholder="全部" clearable style="width: 150px">
+            <el-option label="未跟进" value="unhandled" />
+            <el-option label="待处理" value="pending" />
+            <el-option label="处理中" value="processing" />
+            <el-option label="已处理" value="completed" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="日期范围">
           <el-date-picker
             v-model="dateRange"
@@ -85,6 +93,19 @@
             <span :class="{ 'time-warning': row.is_abnormal && row.hours_in_status }">
               {{ formatHoursInStatus(row.hours_in_status) }}
             </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="异常处理" width="130">
+          <template #default="{ row }">
+            <template v-if="row.is_abnormal">
+              <el-tag :type="getAbnormalHandleStatusType(row.abnormal_handle_status)" size="small">
+                {{ getAbnormalHandleStatusLabel(row.abnormal_handle_status) }}
+              </el-tag>
+              <div v-if="row.abnormal_responsible_user_name" class="handler-name">
+                {{ row.abnormal_responsible_user_name }}
+              </div>
+            </template>
+            <span v-else class="text-muted">-</span>
           </template>
         </el-table-column>
         <el-table-column prop="created_at" label="创建时间" width="180" />
@@ -168,7 +189,56 @@
           <ul class="abnormal-reasons">
             <li v-for="(reason, idx) in currentOrder.abnormal_reasons" :key="idx">{{ reason }}</li>
           </ul>
+          <div class="abnormal-handle-info">
+            <span class="label">当前处理状态：</span>
+            <el-tag :type="getAbnormalHandleStatusType(currentOrder.abnormal_handle_status)" size="small">
+              {{ getAbnormalHandleStatusLabel(currentOrder.abnormal_handle_status) }}
+            </el-tag>
+            <span v-if="currentOrder.abnormal_responsible_user_name" class="handler-info">
+              跟进人：{{ currentOrder.abnormal_responsible_user_name }}
+            </span>
+          </div>
+          <el-button 
+            v-if="userStore.isAdmin"
+            type="primary" 
+            size="small" 
+            style="margin-top: 10px"
+            @click="showFollowUpForm"
+          >
+            记录处理跟进
+          </el-button>
         </el-alert>
+      </div>
+
+      <div v-if="currentOrder && currentOrder.is_abnormal && abnormalFollowUps.length > 0" class="followup-section">
+        <h4 style="margin: 20px 0 10px">异常处理跟进记录</h4>
+        <el-timeline>
+          <el-timeline-item
+            v-for="item in abnormalFollowUps"
+            :key="item.id"
+            :timestamp="item.created_at"
+            placement="top"
+          >
+            <el-tag :type="getAbnormalHandleStatusType(item.handle_status)" size="small">
+              {{ getAbnormalHandleStatusLabel(item.handle_status) }}
+            </el-tag>
+            <span style="margin-left: 10px; font-size: 12px; color: #909399">
+              {{ item.created_by_name || '系统' }}
+            </span>
+            <p v-if="item.handler_opinion" style="margin-top: 5px; color: #606266; font-size: 13px">
+              处理意见：{{ item.handler_opinion }}
+            </p>
+            <div v-if="item.responsible_user_name" class="followup-meta">
+              <span>跟进责任人：{{ item.responsible_user_name }}</span>
+            </div>
+            <div v-if="item.expected_handle_time" class="followup-meta">
+              <span>预计处理时间：{{ item.expected_handle_time }}</span>
+            </div>
+            <div v-if="item.actual_handle_time" class="followup-meta">
+              <span>实际处理时间：{{ item.actual_handle_time }}</span>
+            </div>
+          </el-timeline-item>
+        </el-timeline>
       </div>
       
       <h4 style="margin: 20px 0 10px">操作历史</h4>
@@ -185,6 +255,39 @@
         </el-timeline-item>
       </el-timeline>
     </el-dialog>
+
+    <el-dialog v-model="followUpFormVisible" title="异常处理跟进" width="500px">
+      <el-form :model="followUpForm" :rules="followUpRules" ref="followUpFormRef" label-width="100px">
+        <el-form-item label="处理状态" prop="handle_status">
+          <el-select v-model="followUpForm.handle_status" style="width: 100%">
+            <el-option label="待处理" value="pending" />
+            <el-option label="处理中" value="processing" />
+            <el-option label="已处理" value="completed" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="跟进责任人">
+          <el-select v-model="followUpForm.responsible_user_id" placeholder="请选择" clearable style="width: 100%">
+            <el-option v-for="user in craftsmen" :key="user.id" :label="user.name" :value="user.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="预计处理时间">
+          <el-date-picker
+            v-model="followUpForm.expected_handle_time"
+            type="datetime"
+            placeholder="选择日期时间"
+            style="width: 100%"
+            value-format="YYYY-MM-DD HH:mm:ss"
+          />
+        </el-form-item>
+        <el-form-item label="处理意见">
+          <el-input type="textarea" v-model="followUpForm.handler_opinion" :rows="4" placeholder="请输入处理意见" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="followUpFormVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitFollowUp">提交</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -193,8 +296,8 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
-import { orders as ordersApi, instrumentTypes as instrumentTypesApi, clayBatches as clayBatchesApi, workstations as workstationsApi, users as usersApi } from '@/api'
-import { statusMap, getStatusLabel, getStatusType, formatHoursInStatus } from '@/utils/status'
+import { orders as ordersApi, instrumentTypes as instrumentTypesApi, clayBatches as clayBatchesApi, workstations as workstationsApi, users as usersApi, abnormalFollowUps as abnormalFollowUpsApi } from '@/api'
+import { statusMap, getStatusLabel, getStatusType, formatHoursInStatus, getAbnormalHandleStatusLabel, getAbnormalHandleStatusType } from '@/utils/status'
 
 const userStore = useUserStore()
 
@@ -210,13 +313,26 @@ const orderFormRef = ref()
 const currentOrder = ref(null)
 const orderHistory = ref([])
 const dateRange = ref([])
+const abnormalFollowUps = ref([])
+const followUpFormVisible = ref(false)
+const followUpFormRef = ref()
+const followUpForm = reactive({
+  handle_status: 'pending',
+  handler_opinion: '',
+  responsible_user_id: '',
+  expected_handle_time: ''
+})
+const followUpRules = {
+  handle_status: [{ required: true, message: '请选择处理状态', trigger: 'change' }]
+}
 
 const filterForm = reactive({
   instrument_type_id: '',
   workstation_id: '',
   craftsman_id: '',
   status: '',
-  abnormal_status: ''
+  abnormal_status: '',
+  abnormal_handle_status: ''
 })
 
 const orderForm = reactive({
@@ -273,6 +389,7 @@ function resetFilter() {
   filterForm.craftsman_id = ''
   filterForm.status = ''
   filterForm.abnormal_status = ''
+  filterForm.abnormal_handle_status = ''
   dateRange.value = []
   fetchOrders()
 }
@@ -304,7 +421,41 @@ async function viewDetail(row) {
   const detail = await ordersApi.get(row.id)
   currentOrder.value = detail
   orderHistory.value = await ordersApi.history(row.id)
+  abnormalFollowUps.value = await abnormalFollowUpsApi.listByOrder(row.id)
   detailDialogVisible.value = true
+}
+
+async function fetchAbnormalFollowUps() {
+  if (currentOrder.value) {
+    abnormalFollowUps.value = await abnormalFollowUpsApi.listByOrder(currentOrder.value.id)
+    const detail = await ordersApi.get(currentOrder.value.id)
+    currentOrder.value = detail
+  }
+}
+
+function showFollowUpForm() {
+  followUpForm.handle_status = 'pending'
+  followUpForm.handler_opinion = ''
+  followUpForm.responsible_user_id = ''
+  followUpForm.expected_handle_time = ''
+  followUpFormVisible.value = true
+}
+
+async function submitFollowUp() {
+  if (!followUpFormRef.value) return
+  
+  await followUpFormRef.value.validate(async (valid) => {
+    if (valid) {
+      const data = { ...followUpForm }
+      if (!data.responsible_user_id) delete data.responsible_user_id
+      if (!data.expected_handle_time) delete data.expected_handle_time
+      await abnormalFollowUpsApi.create(currentOrder.value.id, data)
+      ElMessage.success('提交成功')
+      followUpFormVisible.value = false
+      fetchAbnormalFollowUps()
+      fetchOrders()
+    }
+  })
 }
 
 async function deleteOrder(row) {
@@ -368,6 +519,43 @@ onMounted(() => {
   line-height: 1.8;
   color: #f56c6c;
   font-size: 13px;
+}
+
+.abnormal-handle-info {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.abnormal-handle-info .label {
+  color: #606266;
+}
+
+.abnormal-handle-info .handler-info {
+  color: #909399;
+  margin-left: 10px;
+}
+
+.handler-name {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
+}
+
+.text-muted {
+  color: #c0c4cc;
+}
+
+.followup-section {
+  margin-top: 16px;
+}
+
+.followup-meta {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
 }
 </style>
 

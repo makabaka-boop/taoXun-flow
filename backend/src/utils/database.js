@@ -96,6 +96,9 @@ function initDatabase() {
       scrap_reason TEXT,
       repair_count INTEGER DEFAULT 0,
       reblow_count INTEGER DEFAULT 0,
+      abnormal_handle_status TEXT DEFAULT NULL CHECK(abnormal_handle_status IN ('pending', 'processing', 'completed')),
+      abnormal_responsible_user_id INTEGER,
+      abnormal_expected_time DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       completed_at DATETIME,
@@ -107,7 +110,8 @@ function initDatabase() {
       FOREIGN KEY (trimming_user_id) REFERENCES users(id),
       FOREIGN KEY (testing_user_id) REFERENCES users(id),
       FOREIGN KEY (reblowing_user_id) REFERENCES users(id),
-      FOREIGN KEY (repair_user_id) REFERENCES users(id)
+      FOREIGN KEY (repair_user_id) REFERENCES users(id),
+      FOREIGN KEY (abnormal_responsible_user_id) REFERENCES users(id)
     )`);
 
     db.run(`CREATE TABLE IF NOT EXISTS order_history (
@@ -119,6 +123,22 @@ function initDatabase() {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (order_id) REFERENCES orders(id),
       FOREIGN KEY (user_id) REFERENCES users(id)
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS abnormal_follow_ups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      handle_status TEXT NOT NULL CHECK(handle_status IN ('pending', 'processing', 'completed')),
+      handler_opinion TEXT,
+      responsible_user_id INTEGER,
+      expected_handle_time DATETIME,
+      actual_handle_time DATETIME,
+      created_by INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (order_id) REFERENCES orders(id),
+      FOREIGN KEY (responsible_user_id) REFERENCES users(id),
+      FOREIGN KEY (created_by) REFERENCES users(id)
     )`);
 
     db.get("SELECT COUNT(*) as count FROM users", (err, row) => {
@@ -135,7 +155,34 @@ function initDatabase() {
         console.log('默认用户已创建: admin/admin123, craftsman1/craftsman123');
       }
     });
+
+    migrateDatabase();
   });
+}
+
+function migrateDatabase() {
+  db.serialize(() => {
+    db.all("PRAGMA table_info(orders)", (err, columns) => {
+      if (err) return
+      const colNames = columns.map(c => c.name)
+      
+      if (!colNames.includes('abnormal_handle_status')) {
+        db.run("ALTER TABLE orders ADD COLUMN abnormal_handle_status TEXT", (err) => {
+          if (!err) console.log('迁移: 新增 orders.abnormal_handle_status 列')
+        })
+      }
+      if (!colNames.includes('abnormal_responsible_user_id')) {
+        db.run("ALTER TABLE orders ADD COLUMN abnormal_responsible_user_id INTEGER", (err) => {
+          if (!err) console.log('迁移: 新增 orders.abnormal_responsible_user_id 列')
+        })
+      }
+      if (!colNames.includes('abnormal_expected_time')) {
+        db.run("ALTER TABLE orders ADD COLUMN abnormal_expected_time DATETIME", (err) => {
+          if (!err) console.log('迁移: 新增 orders.abnormal_expected_time 列')
+        })
+      }
+    })
+  })
 }
 
 module.exports = db;
