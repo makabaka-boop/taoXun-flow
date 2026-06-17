@@ -62,6 +62,15 @@ export const orders = {
   scrap: (id, data) => request.post(`/orders/${id}/scrap`, data)
 }
 
+export const exceptionHandling = {
+  listByOrder: (orderId) => request.get(`/exception-handling/order/${orderId}`),
+  create: (data) => request.post('/exception-handling', data),
+  update: (id, data) => request.put(`/exception-handling/${id}`, data),
+  updateStatus: (id, data) => request.put(`/exception-handling/${id}/status`, data),
+  myPending: () => request.get('/exception-handling/my-pending'),
+  statistics: () => request.get('/exception-handling/statistics')
+}
+
 export const statistics = {
   dashboard: () => request.get('/statistics/dashboard'),
   workstationLoad: () => request.get('/statistics/workstation-load'),

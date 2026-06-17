@@ -24,6 +24,20 @@ export const workstationTypeMap = {
   repairing: { label: '返修工位', type: 'danger' }
 }
 
+export const exceptionHandlingStatusMap = {
+  pending: { label: '待处理', type: 'danger' },
+  processing: { label: '处理中', type: 'warning' },
+  resolved: { label: '已处理', type: 'success' }
+}
+
+export function getExceptionHandlingStatusLabel(status) {
+  return exceptionHandlingStatusMap[status]?.label || '未跟进'
+}
+
+export function getExceptionHandlingStatusType(status) {
+  return exceptionHandlingStatusMap[status]?.type || 'info'
+}
+
 export const abnormalThresholds = {
   pending_forming: 24,
   forming: 12,

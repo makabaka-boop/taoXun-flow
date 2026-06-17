@@ -97,7 +97,7 @@ function getStatusLabel(status) {
 }
 
 router.get('/', authenticateToken, (req, res) => {
-  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status } = req.query;
+  const { instrument_type_id, workstation_id, craftsman_id, status, start_date, end_date, abnormal_status, exception_handling_status } = req.query;
   
   let sql = `
     SELECT o.*, 
@@ -110,7 +110,8 @@ router.get('/', authenticateToken, (req, res) => {
            teu.name as testing_user_name,
            ru.name as reblowing_user_name,
            rpu.name as repair_user_name,
-           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status
+           (julianday('now', 'localtime') - julianday(o.updated_at)) * 24 as hours_in_status,
+           rp.name as exception_responsible_person_name
     FROM orders o
     LEFT JOIN instrument_types it ON o.instrument_type_id = it.id
     LEFT JOIN clay_batches cb ON o.clay_batch_id = cb.id
@@ -120,7 +121,11 @@ router.get('/', authenticateToken, (req, res) => {
     LEFT JOIN users tu ON o.trimming_user_id = tu.id
     LEFT JOIN users teu ON o.testing_user_id = teu.id
     LEFT JOIN users ru ON o.reblowing_user_id = ru.id
-    LEFT JOIN users rpu ON o.repair_user_id = rpu.id
+    LEFT JOIN users rpu ON o.repair_user_id = ru.id
+    LEFT JOIN exception_handling eh_latest ON eh_latest.id = (
+      SELECT eh2.id FROM exception_handling eh2 WHERE eh2.order_id = o.id ORDER BY eh2.created_at DESC LIMIT 1
+    )
+    LEFT JOIN users rp ON eh_latest.responsible_person_id = rp.id
     WHERE 1=1
   `;
   
@@ -196,6 +201,11 @@ router.get('/', authenticateToken, (req, res) => {
       OR o.reblow_count >= ${REBLOW_COUNT_THRESHOLD}
     )`;
   }
+
+  if (exception_handling_status) {
+    sql += ' AND o.exception_handling_status = ?';
+    params.push(exception_handling_status);
+  }
   
   sql += ' ORDER BY o.created_at DESC';
   
@@ -268,8 +278,22 @@ router.get('/:id', authenticateToken, (req, res) => {
     if (!row) {
       return res.status(404).json({ error: '订单不存在' });
     }
-    const abnormalInfo = computeAbnormalInfo(row)
-    res.json({ ...row, ...abnormalInfo });
+    const abnormalInfo = computeAbnormalInfo(row);
+
+    const handlingSql = `
+      SELECT eh.*, u.name as responsible_person_name, cb.name as created_by_name
+      FROM exception_handling eh
+      LEFT JOIN users u ON eh.responsible_person_id = u.id
+      LEFT JOIN users cb ON eh.created_by = cb.id
+      WHERE eh.order_id = ?
+      ORDER BY eh.created_at DESC
+    `;
+    db.all(handlingSql, [req.params.id], (handlingErr, handlingRows) => {
+      if (handlingErr) {
+        return res.status(500).json({ error: '数据库错误' });
+      }
+      res.json({ ...row, ...abnormalInfo, exception_handling_records: handlingRows });
+    });
   });
 });
 

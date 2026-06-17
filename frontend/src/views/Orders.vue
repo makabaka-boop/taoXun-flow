@@ -38,6 +38,14 @@
             <el-option label="异常" value="abnormal" />
           </el-select>
         </el-form-item>
+        <el-form-item label="处理状态">
+          <el-select v-model="filterForm.exception_handling_status" placeholder="全部" clearable style="width: 150px">
+            <el-option label="未跟进" value="" />
+            <el-option label="待处理" value="pending" />
+            <el-option label="处理中" value="processing" />
+            <el-option label="已处理" value="resolved" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="日期范围">
           <el-date-picker
             v-model="dateRange"
@@ -87,6 +95,18 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column label="异常处理" width="110">
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.is_abnormal"
+              :type="getExceptionHandlingStatusType(row.exception_handling_status)"
+              size="small"
+            >
+              {{ getExceptionHandlingStatusLabel(row.exception_handling_status) }}
+            </el-tag>
+            <span v-else style="color: #c0c4cc; font-size: 12px">-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="created_at" label="创建时间" width="180" />
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
@@ -132,7 +152,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="detailDialogVisible" title="订单详情" width="700px">
+    <el-dialog v-model="detailDialogVisible" title="订单详情" width="800px">
       <el-descriptions :column="2" border v-if="currentOrder">
         <el-descriptions-item label="工单编号">{{ currentOrder.order_no }}</el-descriptions-item>
         <el-descriptions-item label="器型">{{ currentOrder.instrument_type_name }}</el-descriptions-item>
@@ -170,6 +190,66 @@
           </ul>
         </el-alert>
       </div>
+
+      <div v-if="currentOrder && currentOrder.is_abnormal" class="exception-handling-section">
+        <div class="section-header">
+          <h4>异常处理跟进</h4>
+          <el-button v-if="userStore.isAdmin" type="primary" size="small" @click="showHandlingDialog">
+            <el-icon><Plus /></el-icon>
+            新增处理记录
+          </el-button>
+        </div>
+
+        <div v-if="currentOrder.exception_handling_status" class="current-handling-status">
+          <span>当前处理状态：</span>
+          <el-tag :type="getExceptionHandlingStatusType(currentOrder.exception_handling_status)">
+            {{ getExceptionHandlingStatusLabel(currentOrder.exception_handling_status) }}
+          </el-tag>
+          <el-button
+            v-if="userStore.isAdmin && currentOrder.exception_handling_status === 'pending'"
+            type="warning"
+            size="small"
+            style="margin-left: 10px"
+            @click="updateHandlingStatus('processing')"
+          >
+            标记为处理中
+          </el-button>
+          <el-button
+            v-if="userStore.isAdmin && currentOrder.exception_handling_status === 'processing'"
+            type="success"
+            size="small"
+            style="margin-left: 10px"
+            @click="updateHandlingStatus('resolved')"
+          >
+            标记为已处理
+          </el-button>
+        </div>
+
+        <el-timeline v-if="handlingRecords.length > 0" class="handling-timeline">
+          <el-timeline-item
+            v-for="record in handlingRecords"
+            :key="record.id"
+            :timestamp="record.created_at"
+            placement="top"
+            :type="record.handling_status === 'resolved' ? 'success' : record.handling_status === 'processing' ? 'warning' : 'danger'"
+          >
+            <el-card shadow="never" class="handling-card">
+              <div class="handling-card-header">
+                <el-tag :type="getExceptionHandlingStatusType(record.handling_status)" size="small">
+                  {{ getExceptionHandlingStatusLabel(record.handling_status) }}
+                </el-tag>
+                <span class="handling-opinion">{{ record.handling_opinion }}</span>
+              </div>
+              <div class="handling-card-body">
+                <span v-if="record.responsible_person_name">跟进责任人：{{ record.responsible_person_name }}</span>
+                <span v-if="record.expected_completion_time">预计处理时间：{{ record.expected_completion_time }}</span>
+                <span v-if="record.created_by_name">记录人：{{ record.created_by_name }}</span>
+              </div>
+            </el-card>
+          </el-timeline-item>
+        </el-timeline>
+        <el-empty v-else description="暂无处理记录" :image-size="60" />
+      </div>
       
       <h4 style="margin: 20px 0 10px">操作历史</h4>
       <el-timeline>
@@ -185,6 +265,39 @@
         </el-timeline-item>
       </el-timeline>
     </el-dialog>
+
+    <el-dialog v-model="handlingDialogVisible" title="新增异常处理记录" width="500px">
+      <el-form :model="handlingForm" :rules="handlingRules" ref="handlingFormRef" label-width="120px">
+        <el-form-item label="处理意见" prop="handling_opinion">
+          <el-input type="textarea" v-model="handlingForm.handling_opinion" :rows="3" placeholder="请输入处理意见" />
+        </el-form-item>
+        <el-form-item label="跟进责任人">
+          <el-select v-model="handlingForm.responsible_person_id" style="width: 100%" clearable placeholder="请选择跟进责任人">
+            <el-option v-for="item in craftsmen" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="预计处理时间">
+          <el-date-picker
+            v-model="handlingForm.expected_completion_time"
+            type="datetime"
+            placeholder="选择预计处理时间"
+            style="width: 100%"
+            value-format="YYYY-MM-DD HH:mm:ss"
+          />
+        </el-form-item>
+        <el-form-item label="处理状态" prop="handling_status">
+          <el-radio-group v-model="handlingForm.handling_status">
+            <el-radio value="pending">待处理</el-radio>
+            <el-radio value="processing">处理中</el-radio>
+            <el-radio value="resolved">已处理</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="handlingDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="createHandlingRecord">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -193,8 +306,8 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
-import { orders as ordersApi, instrumentTypes as instrumentTypesApi, clayBatches as clayBatchesApi, workstations as workstationsApi, users as usersApi } from '@/api'
-import { statusMap, getStatusLabel, getStatusType, formatHoursInStatus } from '@/utils/status'
+import { orders as ordersApi, instrumentTypes as instrumentTypesApi, clayBatches as clayBatchesApi, workstations as workstationsApi, users as usersApi, exceptionHandling as exceptionHandlingApi } from '@/api'
+import { statusMap, getStatusLabel, getStatusType, formatHoursInStatus, getExceptionHandlingStatusLabel, getExceptionHandlingStatusType } from '@/utils/status'
 
 const userStore = useUserStore()
 
@@ -206,9 +319,12 @@ const craftsmen = ref([])
 
 const createDialogVisible = ref(false)
 const detailDialogVisible = ref(false)
+const handlingDialogVisible = ref(false)
 const orderFormRef = ref()
+const handlingFormRef = ref()
 const currentOrder = ref(null)
 const orderHistory = ref([])
+const handlingRecords = ref([])
 const dateRange = ref([])
 
 const filterForm = reactive({
@@ -216,7 +332,8 @@ const filterForm = reactive({
   workstation_id: '',
   craftsman_id: '',
   status: '',
-  abnormal_status: ''
+  abnormal_status: '',
+  exception_handling_status: ''
 })
 
 const orderForm = reactive({
@@ -228,11 +345,23 @@ const orderForm = reactive({
   quantity: 1
 })
 
+const handlingForm = reactive({
+  handling_opinion: '',
+  responsible_person_id: '',
+  expected_completion_time: '',
+  handling_status: 'pending'
+})
+
 const orderRules = {
   order_no: [{ required: true, message: '请输入工单编号', trigger: 'blur' }],
   instrument_type_id: [{ required: true, message: '请选择器型', trigger: 'change' }],
   clay_batch_id: [{ required: true, message: '请选择泥料批次', trigger: 'change' }],
   quantity: [{ required: true, message: '请输入数量', trigger: 'blur' }]
+}
+
+const handlingRules = {
+  handling_opinion: [{ required: true, message: '请输入处理意见', trigger: 'blur' }],
+  handling_status: [{ required: true, message: '请选择处理状态', trigger: 'change' }]
 }
 
 function tableRowClassName({ row }) {
@@ -273,6 +402,7 @@ function resetFilter() {
   filterForm.craftsman_id = ''
   filterForm.status = ''
   filterForm.abnormal_status = ''
+  filterForm.exception_handling_status = ''
   dateRange.value = []
   fetchOrders()
 }
@@ -304,6 +434,7 @@ async function viewDetail(row) {
   const detail = await ordersApi.get(row.id)
   currentOrder.value = detail
   orderHistory.value = await ordersApi.history(row.id)
+  handlingRecords.value = detail.exception_handling_records || []
   detailDialogVisible.value = true
 }
 
@@ -316,6 +447,48 @@ async function deleteOrder(row) {
   
   await ordersApi.delete(row.id)
   ElMessage.success('删除成功')
+  fetchOrders()
+}
+
+function showHandlingDialog() {
+  handlingForm.handling_opinion = ''
+  handlingForm.responsible_person_id = ''
+  handlingForm.expected_completion_time = ''
+  handlingForm.handling_status = 'pending'
+  handlingDialogVisible.value = true
+}
+
+async function createHandlingRecord() {
+  if (!handlingFormRef.value) return
+
+  await handlingFormRef.value.validate(async (valid) => {
+    if (valid) {
+      await exceptionHandlingApi.create({
+        order_id: currentOrder.value.id,
+        ...handlingForm
+      })
+      ElMessage.success('处理记录已创建')
+      handlingDialogVisible.value = false
+      const detail = await ordersApi.get(currentOrder.value.id)
+      currentOrder.value = detail
+      handlingRecords.value = detail.exception_handling_records || []
+      fetchOrders()
+    }
+  })
+}
+
+async function updateHandlingStatus(status) {
+  if (!currentOrder.value || !handlingRecords.value.length) return
+
+  const latestRecord = handlingRecords.value[0]
+  await exceptionHandlingApi.updateStatus(latestRecord.id, { handling_status: status })
+
+  const statusLabels = { processing: '处理中', resolved: '已处理' }
+  ElMessage.success(`已标记为${statusLabels[status]}`)
+
+  const detail = await ordersApi.get(currentOrder.value.id)
+  currentOrder.value = detail
+  handlingRecords.value = detail.exception_handling_records || []
   fetchOrders()
 }
 
@@ -368,6 +541,71 @@ onMounted(() => {
   line-height: 1.8;
   color: #f56c6c;
   font-size: 13px;
+}
+
+.exception-handling-section {
+  margin-top: 20px;
+  padding: 16px;
+  background: #fafafa;
+  border-radius: 8px;
+  border: 1px solid #ebeef5;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.section-header h4 {
+  margin: 0;
+  font-size: 15px;
+  color: #303133;
+}
+
+.current-handling-status {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: #fff;
+  border-radius: 6px;
+  border: 1px solid #ebeef5;
+  font-size: 14px;
+}
+
+.handling-timeline {
+  margin-top: 10px;
+}
+
+.handling-card {
+  margin-bottom: 0;
+}
+
+.handling-card :deep(.el-card__body) {
+  padding: 12px 16px;
+}
+
+.handling-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.handling-opinion {
+  font-size: 14px;
+  color: #303133;
+  font-weight: 500;
+}
+
+.handling-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 13px;
+  color: #909399;
 }
 </style>
 
