@@ -13,6 +13,31 @@
 
       <el-tabs v-model="activeTab">
         <el-tab-pane label="待处理工单" name="pending">
+          <el-alert
+            v-if="myExceptionHandlings.length > 0"
+            title="您有异常工单需要跟进处理"
+            type="warning"
+            :closable="false"
+            show-icon
+            class="exception-alert"
+          >
+            <div class="exception-alert-content">
+              <span>您有 <strong>{{ myExceptionHandlings.length }}</strong> 个异常工单待跟进处理：</span>
+              <div class="exception-handling-list">
+                <div v-for="item in myExceptionHandlings" :key="item.id" class="exception-handling-item">
+                  <el-tag :type="item.handling_status === 'pending' ? 'danger' : 'warning'" size="small">
+                    {{ item.handling_status === 'pending' ? '待处理' : '处理中' }}
+                  </el-tag>
+                  <span class="handling-order-no">{{ item.order_no }}</span>
+                  <span class="handling-opinion-text">{{ item.handling_opinion }}</span>
+                  <span v-if="item.expected_completion_time" class="handling-deadline">
+                    预计处理时间：{{ item.expected_completion_time }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </el-alert>
+
           <el-table :data="pendingOrders" style="width: 100%" border>
             <el-table-column prop="order_no" label="工单编号" width="120" />
             <el-table-column prop="instrument_type_name" label="器型" width="100" />
@@ -22,6 +47,18 @@
                 <el-tag :type="getStatusType(row.status)">
                   {{ getStatusLabel(row.status) }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="异常处理" width="100">
+              <template #default="{ row }">
+                <el-tag
+                  v-if="row.is_abnormal"
+                  :type="getExceptionHandlingStatusType(row.exception_handling_status)"
+                  size="small"
+                >
+                  {{ getExceptionHandlingStatusLabel(row.exception_handling_status) }}
+                </el-tag>
+                <span v-else style="color: #c0c4cc; font-size: 12px">-</span>
               </template>
             </el-table-column>
             <el-table-column label="可用操作" width="300">
@@ -60,6 +97,30 @@
                 <el-button type="danger" size="small" @click="scrapOrder(row)">报废</el-button>
               </template>
             </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane label="异常跟进" name="exception" v-if="myExceptionHandlings.length > 0">
+          <el-table :data="myExceptionHandlings" style="width: 100%" border>
+            <el-table-column prop="order_no" label="工单编号" width="120" />
+            <el-table-column prop="instrument_type_name" label="器型" width="100" />
+            <el-table-column label="工单状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="getStatusType(row.order_status)">
+                  {{ getStatusLabel(row.order_status) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="跟进状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="row.handling_status === 'pending' ? 'danger' : 'warning'" size="small">
+                  {{ row.handling_status === 'pending' ? '待处理' : '处理中' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="handling_opinion" label="处理意见" min-width="200" />
+            <el-table-column prop="expected_completion_time" label="预计处理时间" width="180" />
+            <el-table-column prop="created_at" label="创建时间" width="180" />
           </el-table>
         </el-tab-pane>
 
@@ -145,13 +206,14 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
-import { orders, workstations } from '@/api'
-import { getStatusLabel, getStatusType, getWorkstationTypeLabel } from '@/utils/status'
+import { orders, workstations, exceptionHandling } from '@/api'
+import { getStatusLabel, getStatusType, getWorkstationTypeLabel, getExceptionHandlingStatusLabel, getExceptionHandlingStatusType } from '@/utils/status'
 
 const activeTab = ref('pending')
 const pendingOrders = ref([])
 const workstationList = ref([])
 const allWorkstations = ref([])
+const myExceptionHandlings = ref([])
 
 const processDialogVisible = ref(false)
 const scrapDialogVisible = ref(false)
@@ -200,13 +262,15 @@ const availableWorkstations = computed(() => {
 })
 
 async function fetchData() {
-  const [pending, ws] = await Promise.all([
+  const [pending, ws, myHandlings] = await Promise.all([
     orders.pending(),
-    workstations.list()
+    workstations.list(),
+    exceptionHandling.myPending().catch(() => [])
   ])
   pendingOrders.value = pending
   workstationList.value = ws
   allWorkstations.value = ws
+  myExceptionHandlings.value = myHandlings
 }
 
 function startProcess(row, type) {
@@ -308,6 +372,47 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.exception-alert {
+  margin-bottom: 16px;
+}
+
+.exception-alert-content {
+  font-size: 14px;
+}
+
+.exception-handling-list {
+  margin-top: 8px;
+}
+
+.exception-handling-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed #ebeef5;
+  font-size: 13px;
+}
+
+.exception-handling-item:last-child {
+  border-bottom: none;
+}
+
+.handling-order-no {
+  font-weight: 500;
+  color: #303133;
+}
+
+.handling-opinion-text {
+  color: #606266;
+  flex: 1;
+}
+
+.handling-deadline {
+  color: #e6a23c;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .workstation-card {
