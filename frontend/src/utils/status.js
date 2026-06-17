@@ -65,3 +65,18 @@ export function formatHoursInStatus(hours) {
   const remainHours = Math.round(hours % 24)
   return `${days}天${remainHours}小时`
 }
+
+export const abnormalHandlingStatusMap = {
+  pending: { label: '待处理', type: 'warning' },
+  processing: { label: '处理中', type: 'primary' },
+  completed: { label: '已处理', type: 'success' }
+}
+
+export function getAbnormalHandlingStatusLabel(status) {
+  return abnormalHandlingStatusMap[status]?.label || '未跟进'
+}
+
+export function getAbnormalHandlingStatusType(status) {
+  if (!status) return 'info'
+  return abnormalHandlingStatusMap[status]?.type || 'info'
+}

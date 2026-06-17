@@ -59,7 +59,11 @@ export const orders = {
   startRepair: (id, data) => request.post(`/orders/${id}/start-repair`, data),
   completeRepair: (id, data) => request.post(`/orders/${id}/complete-repair`, data),
   complete: (id, data) => request.post(`/orders/${id}/complete`, data),
-  scrap: (id, data) => request.post(`/orders/${id}/scrap`, data)
+  scrap: (id, data) => request.post(`/orders/${id}/scrap`, data),
+  abnormalHandlings: (id) => request.get(`/orders/${id}/abnormal-handlings`),
+  createAbnormalHandling: (id, data) => request.post(`/orders/${id}/abnormal-handlings`, data),
+  updateAbnormalHandling: (id, handlingId, data) => request.put(`/orders/${id}/abnormal-handlings/${handlingId}`, data),
+  deleteAbnormalHandling: (id, handlingId) => request.delete(`/orders/${id}/abnormal-handlings/${handlingId}`)
 }
 
 export const statistics = {

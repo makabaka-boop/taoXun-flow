@@ -212,6 +212,30 @@ router.get('/abnormal-overview', authenticateToken, (req, res) => {
       ORDER BY count DESC
     `, (err, rows) => {
       results.byStatus = rows || [];
+    });
+
+    db.get(`
+      SELECT 
+        SUM(CASE WHEN ah.status = 'pending' THEN 1 ELSE 0 END) as pending_count,
+        SUM(CASE WHEN ah.status = 'processing' THEN 1 ELSE 0 END) as processing_count,
+        SUM(CASE WHEN ah.status = 'completed' THEN 1 ELSE 0 END) as completed_count,
+        SUM(CASE WHEN ah.id IS NULL THEN 1 ELSE 0 END) as unhandled_count
+      FROM orders o
+      LEFT JOIN abnormal_handlings ah ON ah.id = (
+        SELECT id FROM abnormal_handlings 
+        WHERE order_id = o.id 
+        ORDER BY created_at DESC 
+        LIMIT 1
+      )
+      WHERE o.status NOT IN ('completed', 'scrapped')
+      AND ${ABNORMAL_SQL_CONDITION}
+    `, (err, row) => {
+      results.handlingStatus = {
+        pending_count: row?.pending_count || 0,
+        processing_count: row?.processing_count || 0,
+        completed_count: row?.completed_count || 0,
+        unhandled_count: row?.unhandled_count || 0
+      };
       res.json(results);
     });
   });

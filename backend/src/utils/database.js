@@ -121,6 +121,21 @@ function initDatabase() {
       FOREIGN KEY (user_id) REFERENCES users(id)
     )`);
 
+    db.run(`CREATE TABLE IF NOT EXISTS abnormal_handlings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id INTEGER NOT NULL,
+      handler_id INTEGER,
+      processing_opinion TEXT,
+      expected_process_time DATETIME,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'processing', 'completed')),
+      created_by INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (order_id) REFERENCES orders(id),
+      FOREIGN KEY (handler_id) REFERENCES users(id),
+      FOREIGN KEY (created_by) REFERENCES users(id)
+    )`);
+
     db.get("SELECT COUNT(*) as count FROM users", (err, row) => {
       if (row.count === 0) {
         const bcrypt = require('bcryptjs');

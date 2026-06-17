@@ -88,6 +88,49 @@
       </el-col>
     </el-row>
 
+    <el-row :gutter="20" class="stat-cards">
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">未跟进</span>
+              <span class="breakdown-value unhandled">{{ abnormalOverview.handlingStatus?.unhandled_count || 0 }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">待处理</span>
+              <span class="breakdown-value pending">{{ abnormalOverview.handlingStatus?.pending_count || 0 }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">处理中</span>
+              <span class="breakdown-value processing">{{ abnormalOverview.handlingStatus?.processing_count || 0 }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="6">
+        <el-card shadow="hover" class="breakdown-card">
+          <div class="breakdown-content">
+            <div class="breakdown-item">
+              <span class="breakdown-label">已处理</span>
+              <span class="breakdown-value completed">{{ abnormalOverview.handlingStatus?.completed_count || 0 }}</span>
+            </div>
+          </div>
+        </el-card>
+      </el-col>
+    </el-row>
+
     <el-row :gutter="20" class="charts-row">
       <el-col :span="12">
         <el-card shadow="hover" class="chart-card">
@@ -538,6 +581,22 @@ onMounted(() => {
 
 .breakdown-value.reblow {
   color: #409eff;
+}
+
+.breakdown-value.unhandled {
+  color: #909399;
+}
+
+.breakdown-value.pending {
+  color: #e6a23c;
+}
+
+.breakdown-value.processing {
+  color: #409eff;
+}
+
+.breakdown-value.completed {
+  color: #67c23a;
 }
 
 .charts-row {
